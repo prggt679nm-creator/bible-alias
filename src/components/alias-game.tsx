@@ -1,0 +1,539 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  BookOpen,
+  Check,
+  Plus,
+  SkipForward,
+  Timer,
+  Trophy,
+  Volume2,
+  VolumeX,
+  X,
+} from "lucide-react";
+import { WORDS, libraryUrl, webUrl, type WordCard } from "@/data/words";
+
+type Deck = "glossary" | "insight" | "both";
+type Phase = "setup" | "ready" | "play" | "review" | "win";
+type Mark = "guess" | "skip" | "taboo";
+type Team = { id: string; name: string; score: number };
+type Played = { card: WordCard; mark: Mark };
+
+const TIMES = [30, 45, 60, 90] as const;
+const GOALS = [15, 25, 40] as const;
+
+function shuffle<T>(list: T[]): T[] {
+  const next = [...list];
+  for (let i = next.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [next[i], next[j]] = [next[j], next[i]];
+  }
+  return next;
+}
+
+function beep(freq: number, ms: number) {
+  const ctx = new AudioContext();
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.frequency.value = freq;
+  osc.type = "sine";
+  gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.08, ctx.currentTime + 0.02);
+  gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + ms / 1000);
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start();
+  osc.stop(ctx.currentTime + ms / 1000);
+  osc.onended = () => void ctx.close();
+}
+
+export function AliasGame() {
+  const counts = useMemo(() => {
+    const glossary = WORDS.filter((w) => w.source === "glossary").length;
+    const insight = WORDS.filter((w) => w.source === "insight").length;
+    return { glossary, insight, both: glossary + insight };
+  }, []);
+
+  const [deck, setDeck] = useState<Deck>("both");
+  const [seconds, setSeconds] = useState<(typeof TIMES)[number]>(60);
+  const [goal, setGoal] = useState<(typeof GOALS)[number]>(25);
+  const [sound, setSound] = useState(true);
+  const [teams, setTeams] = useState<Team[]>([
+    { id: "a", name: "Команда 1", score: 0 },
+    { id: "b", name: "Команда 2", score: 0 },
+  ]);
+  const [turn, setTurn] = useState(0);
+  const [phase, setPhase] = useState<Phase>("setup");
+  const [card, setCard] = useState<WordCard | null>(null);
+  const [hintOpen, setHintOpen] = useState(false);
+  const [left, setLeft] = useState<number>(seconds);
+  const [round, setRound] = useState<Played[]>([]);
+
+  const bagRef = useRef<WordCard[]>([]);
+  const cardRef = useRef<WordCard | null>(null);
+  const roundRef = useRef<Played[]>([]);
+  const closedRef = useRef(false);
+  const soundRef = useRef(sound);
+  const endRef = useRef<() => void>(() => {});
+  soundRef.current = sound;
+  roundRef.current = round;
+
+  const team = teams[turn % teams.length];
+  const roundScore = round.reduce((sum, item) => {
+    if (item.mark === "guess") return sum + 1;
+    if (item.mark === "taboo") return sum - 1;
+    return sum;
+  }, 0);
+
+  function poolFor(nextDeck: Deck) {
+    return WORDS.filter((word) => nextDeck === "both" || word.source === nextDeck);
+  }
+
+  function draw(bag: WordCard[]) {
+    const next = bag[0] ?? null;
+    bagRef.current = bag.slice(1);
+    cardRef.current = next;
+    setCard(next);
+    setHintOpen(false);
+    return next;
+  }
+
+  function beginMatch() {
+    const named = teams.map((item, index) => ({
+      ...item,
+      name: item.name.trim() || `Команда ${index + 1}`,
+      score: 0,
+    }));
+    setTeams(named);
+    bagRef.current = shuffle(poolFor(deck));
+    setTurn(0);
+    setRound([]);
+    setPhase("ready");
+  }
+
+  function startTurn() {
+    if (bagRef.current.length === 0) bagRef.current = shuffle(poolFor(deck));
+    closedRef.current = false;
+    setRound([]);
+    setLeft(seconds);
+    setPhase("play");
+    draw(bagRef.current);
+  }
+
+  function finishTurn(played: Played[]) {
+    if (closedRef.current) return;
+    closedRef.current = true;
+    cardRef.current = null;
+    const delta = played.reduce((sum, item) => {
+      if (item.mark === "guess") return sum + 1;
+      if (item.mark === "taboo") return sum - 1;
+      return sum;
+    }, 0);
+    const nextTeams = teams.map((item, index) =>
+      index === turn % teams.length ? { ...item, score: item.score + delta } : item,
+    );
+    setTeams(nextTeams);
+    setRound(played);
+    const leader = [...nextTeams].sort((a, b) => b.score - a.score)[0];
+    setPhase(leader && leader.score >= goal ? "win" : "review");
+  }
+
+  endRef.current = () => {
+    if (closedRef.current) return;
+    const current = cardRef.current;
+    cardRef.current = null;
+    if (current) bagRef.current = [current, ...bagRef.current];
+    finishTurn(roundRef.current);
+  };
+
+  function mark(kind: Mark) {
+    if (!card || phase !== "play") return;
+    const played = [...roundRef.current, { card, mark: kind }];
+    roundRef.current = played;
+    setRound(played);
+    if (kind === "skip") bagRef.current = [...bagRef.current, card];
+    if (bagRef.current.length === 0) {
+      finishTurn(played);
+      return;
+    }
+    draw(bagRef.current);
+  }
+
+  useEffect(() => {
+    if (phase !== "play") return;
+    const started = performance.now();
+    const total = seconds * 1000;
+    let lastBeep: number = seconds;
+    let frame = 0;
+    const tick = (now: number) => {
+      const remain = Math.max(0, total - (now - started));
+      const secs = Math.ceil(remain / 1000);
+      setLeft(secs);
+      if (soundRef.current && secs <= 5 && secs > 0 && secs < lastBeep) {
+        lastBeep = secs;
+        beep(secs === 1 ? 880 : 660, 120);
+      }
+      if (remain <= 0) {
+        if (soundRef.current) beep(440, 280);
+        endRef.current();
+        return;
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [phase, seconds]);
+
+  return (
+    <main className="mx-auto flex min-h-dvh w-full max-w-lg flex-col px-4 py-6">
+      <header className="mb-5 flex items-end justify-between gap-3">
+        <div>
+          <p className="text-xs font-semibold tracking-[0.18em] text-muted uppercase">
+            Партия на одном телефоне
+          </p>
+          <h1 className="font-display text-3xl leading-none font-semibold text-ink">
+            Библейский Алиас
+          </h1>
+        </div>
+        <button
+          type="button"
+          aria-label={sound ? "Выключить звук" : "Включить звук"}
+          onClick={() => setSound((on) => !on)}
+          className="grid size-11 place-items-center rounded-full border border-line bg-card text-ink"
+        >
+          {sound ? <Volume2 size={18} /> : <VolumeX size={18} />}
+        </button>
+      </header>
+
+      {phase === "setup" ? (
+        <Setup
+          counts={counts}
+          deck={deck}
+          seconds={seconds}
+          goal={goal}
+          teams={teams}
+          onDeck={setDeck}
+          onSeconds={setSeconds}
+          onGoal={setGoal}
+          onTeams={setTeams}
+          onStart={beginMatch}
+        />
+      ) : null}
+
+      {phase === "ready" && team ? (
+        <section className="flex flex-1 flex-col">
+          <Sheet>
+            <p className="text-xs font-semibold tracking-[0.16em] text-muted uppercase">Ход</p>
+            <h2 className="font-display mt-2 text-4xl leading-tight font-semibold">{team.name}</h2>
+            <p className="mt-3 text-base leading-relaxed text-muted">
+              Передайте телефон объясняющему. Слово называть нельзя — только смысл.
+            </p>
+            <p className="mt-4 text-sm text-ink">
+              {seconds} с · до {goal} очков · в колоде {poolFor(deck).length}
+            </p>
+          </Sheet>
+          <div className="mt-auto grid gap-3 pt-6">
+            <button type="button" onClick={() => setPhase("setup")} className="btn-quiet">
+              Настройки
+            </button>
+            <button type="button" onClick={startTurn} className="btn-wax">
+              Поехали
+            </button>
+          </div>
+        </section>
+      ) : null}
+
+      {phase === "play" && team && card ? (
+        <section className="flex flex-1 flex-col">
+          <div className="mb-4 flex items-center justify-between text-sm">
+            <span className="font-semibold">{team.name}</span>
+            <span className="inline-flex items-center gap-1.5 font-semibold tabular-nums">
+              <Timer size={16} />
+              {left}
+            </span>
+          </div>
+          <Sheet className="flex flex-1 flex-col">
+            <p className="text-xs font-semibold tracking-[0.16em] text-muted uppercase">
+              {card.source === "glossary" ? "Словарь" : "Понимание Писания"}
+            </p>
+            <h2 className="font-display mt-3 text-4xl leading-[1.1] font-semibold text-balance">
+              {card.term}
+            </h2>
+            <button
+              type="button"
+              aria-expanded={hintOpen}
+              onClick={() => setHintOpen((open) => !open)}
+              className="mt-5 text-left text-sm font-semibold text-olive"
+            >
+              {hintOpen ? card.hint : "Смысл для объясняющего"}
+            </button>
+          </Sheet>
+          <div className="mt-4 grid grid-cols-2 gap-3">
+            <button type="button" onClick={() => mark("skip")} className="btn-quiet">
+              <SkipForward size={18} /> Пропуск
+            </button>
+            <button type="button" onClick={() => mark("guess")} className="btn-olive">
+              <Check size={18} /> Угадали
+            </button>
+            <button
+              type="button"
+              onClick={() => mark("taboo")}
+              className="btn-quiet col-span-2"
+            >
+              <X size={18} /> Сказали слово · −1
+            </button>
+            <button type="button" onClick={() => endRef.current()} className="btn-quiet col-span-2">
+              Закончить ход
+            </button>
+          </div>
+        </section>
+      ) : null}
+
+      {phase === "review" && team ? (
+        <Review
+          team={team}
+          delta={roundScore}
+          round={round}
+          onNext={() => {
+            setTurn((n) => n + 1);
+            setPhase("ready");
+          }}
+        />
+      ) : null}
+
+      {phase === "win" ? (
+        <section className="flex flex-1 flex-col">
+          <Sheet>
+            <Trophy className="text-wax" />
+            <h2 className="font-display mt-3 text-4xl font-semibold">
+              {[...teams].sort((a, b) => b.score - a.score)[0]?.name}
+            </h2>
+            <ul className="mt-4 grid gap-2">
+              {[...teams]
+                .sort((a, b) => b.score - a.score)
+                .map((item) => (
+                  <li key={item.id} className="flex justify-between border-b border-line py-2">
+                    <span>{item.name}</span>
+                    <span className="font-semibold tabular-nums">{item.score}</span>
+                  </li>
+                ))}
+            </ul>
+          </Sheet>
+          {round.length > 0 ? <RoundList round={round} /> : null}
+          <button type="button" onClick={() => setPhase("setup")} className="btn-wax mt-auto">
+            Новая партия
+          </button>
+        </section>
+      ) : null}
+
+      {WORDS.length === 0 ? (
+        <p className="mt-4 text-sm text-muted">Колода ещё собирается со страниц jw.org.</p>
+      ) : null}
+    </main>
+  );
+}
+
+function Setup({
+  counts,
+  deck,
+  seconds,
+  goal,
+  teams,
+  onDeck,
+  onSeconds,
+  onGoal,
+  onTeams,
+  onStart,
+}: {
+  counts: Record<Deck, number>;
+  deck: Deck;
+  seconds: number;
+  goal: number;
+  teams: Team[];
+  onDeck: (deck: Deck) => void;
+  onSeconds: (n: (typeof TIMES)[number]) => void;
+  onGoal: (n: (typeof GOALS)[number]) => void;
+  onTeams: (teams: Team[]) => void;
+  onStart: () => void;
+}) {
+  const options: { id: Deck; title: string; note: string }[] = [
+    { id: "glossary", title: "Словарь", note: `${counts.glossary} статей словаря` },
+    { id: "insight", title: "Понимание Писания", note: `${counts.insight} имён и тем` },
+    { id: "both", title: "Вместе", note: `${counts.both} слов` },
+  ];
+  return (
+    <section className="flex flex-1 flex-col gap-6">
+      <div>
+        <h2 className="text-xs font-semibold tracking-[0.16em] text-muted uppercase">Откуда слова</h2>
+        <div className="mt-3 grid gap-2">
+          {options.map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              onClick={() => onDeck(option.id)}
+              className={`rounded-card border px-4 py-3 text-left ${
+                deck === option.id ? "border-wax bg-card" : "border-line bg-paper"
+              }`}
+            >
+              <span className="block font-semibold">{option.title}</span>
+              <span className="text-sm text-muted">{option.note}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+      <Choice label="Время хода" values={TIMES} current={seconds} suffix=" с" onPick={onSeconds} />
+      <Choice label="Очков до победы" values={GOALS} current={goal} onPick={onGoal} />
+      <div>
+        <h2 className="text-xs font-semibold tracking-[0.16em] text-muted uppercase">Команды</h2>
+        <div className="mt-3 grid gap-2">
+          {teams.map((item, index) => (
+            <div key={item.id} className="flex gap-2">
+              <input
+                aria-label={`Название команды ${index + 1}`}
+                value={item.name}
+                onChange={(event) =>
+                  onTeams(teams.map((team) => (team.id === item.id ? { ...team, name: event.target.value } : team)))
+                }
+                className="h-12 min-w-0 flex-1 rounded-card border border-line bg-card px-3 text-ink"
+              />
+              {teams.length > 2 ? (
+                <button
+                  type="button"
+                  aria-label="Убрать команду"
+                  onClick={() => onTeams(teams.filter((team) => team.id !== item.id))}
+                  className="grid size-12 place-items-center rounded-card border border-line"
+                >
+                  <X size={16} />
+                </button>
+              ) : null}
+            </div>
+          ))}
+          {teams.length < 6 ? (
+            <button
+              type="button"
+              onClick={() =>
+                onTeams([...teams, { id: crypto.randomUUID(), name: `Команда ${teams.length + 1}`, score: 0 }])
+              }
+              className="btn-quiet"
+            >
+              <Plus size={16} /> Добавить команду
+            </button>
+          ) : null}
+        </div>
+      </div>
+      <button type="button" onClick={onStart} disabled={counts[deck] === 0} className="btn-wax mt-auto">
+        К игре
+      </button>
+    </section>
+  );
+}
+
+function Choice<T extends number>({
+  label,
+  values,
+  current,
+  suffix = "",
+  onPick,
+}: {
+  label: string;
+  values: readonly T[];
+  current: number;
+  suffix?: string;
+  onPick: (value: T) => void;
+}) {
+  return (
+    <div>
+      <h2 className="text-xs font-semibold tracking-[0.16em] text-muted uppercase">{label}</h2>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {values.map((value) => (
+          <button
+            key={value}
+            type="button"
+            onClick={() => onPick(value)}
+            className={`h-11 min-w-16 rounded-full border px-4 text-sm font-semibold ${
+              current === value ? "border-ink bg-ink text-paper" : "border-line bg-card text-ink"
+            }`}
+          >
+            {value}
+            {suffix}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Review({
+  team,
+  delta,
+  round,
+  onNext,
+}: {
+  team: Team;
+  delta: number;
+  round: Played[];
+  onNext: () => void;
+}) {
+  return (
+    <section className="flex flex-1 flex-col">
+      <Sheet>
+        <p className="text-xs font-semibold tracking-[0.16em] text-muted uppercase">Ход закрыт</p>
+        <h2 className="font-display mt-2 text-3xl font-semibold">{team.name}</h2>
+        <p className="mt-2 text-lg">
+          {delta > 0 ? `+${delta}` : delta} · теперь {team.score}
+        </p>
+        <p className="mt-2 text-sm leading-relaxed text-muted">
+          «JW Library» открывает статью в приложении. «jw.org» оставляет ту же статью в браузере.
+        </p>
+      </Sheet>
+      <RoundList round={round} />
+      <button type="button" onClick={onNext} className="btn-wax mt-4">
+        Следующая команда
+      </button>
+    </section>
+  );
+}
+
+function RoundList({ round }: { round: Played[] }) {
+  if (round.length === 0) {
+    return <p className="mt-4 text-sm text-muted">За этот ход слов не было.</p>;
+  }
+  return (
+    <ul className="mt-4 grid gap-3">
+      {round.map((item) => (
+        <li key={`${item.card.docid}-${item.mark}`} className="rounded-card border border-line bg-card p-3">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="font-semibold">{item.card.term}</p>
+              <p className="text-sm text-muted">
+                {item.mark === "guess" ? "+1" : item.mark === "taboo" ? "−1" : "пропуск"}
+              </p>
+            </div>
+            <BookOpen size={16} className="mt-1 text-muted" />
+          </div>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <a
+              className="btn-wax no-underline"
+              href={libraryUrl(item.card.docid)}
+              target="_blank"
+              rel="noreferrer noopener"
+            >
+              JW Library
+            </a>
+            <a
+              className="btn-quiet no-underline"
+              href={webUrl(item.card.docid)}
+              target="_blank"
+              rel="noreferrer noopener"
+            >
+              jw.org
+            </a>
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Sheet({ children, className = "" }: { children: ReactNode; className?: string }) {
+  return <div className={`rounded-card border border-line bg-card p-5 ${className}`}>{children}</div>;
+}

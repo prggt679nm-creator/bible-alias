@@ -1,0 +1,117 @@
+@import "tailwindcss";
+
+@theme {
+  --color-paper: #f3eadc;
+  --color-paper-deep: #e6d8c4;
+  --color-card: #fffaf3;
+  --color-ink: #1c1915;
+  --color-muted: #6e6458;
+  --color-line: #e0d3c0;
+  --color-wax: #8c3a2f;
+  --color-wax-deep: #6e2c24;
+  --color-olive: #2f6b4f;
+  --color-olive-deep: #234f3a;
+  --color-skip: #8a8175;
+  --font-sans: "Manrope", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Fraunces", Georgia, "Times New Roman", serif;
+  --radius-card: 1.25rem;
+}
+
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  button,
+  a {
+    touch-action: manipulation;
+  }
+
+  html,
+  body {
+    background: var(--color-paper);
+    color: var(--color-ink);
+  }
+
+  body {
+    font-family: var(--font-sans);
+    min-height: 100dvh;
+    text-rendering: optimizeLegibility;
+  }
+}
+
+@keyframes word-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes time-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
+.word-in {
+  animation: word-in 220ms ease-out;
+}
+
+.time-pulse {
+  animation: time-pulse 1s ease-in-out infinite;
+}
+
+@layer components {
+  .btn-wax,
+  .btn-olive,
+  .btn-quiet {
+    display: inline-flex;
+    width: 100%;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 3rem;
+    border-radius: 999px;
+    padding: 0 1.25rem;
+    font-weight: 700;
+  }
+
+  .btn-wax {
+    background: var(--color-wax);
+    color: var(--color-card);
+  }
+
+  .btn-olive {
+    background: var(--color-olive);
+    color: var(--color-card);
+  }
+
+  .btn-quiet {
+    border: 1px solid var(--color-line);
+    background: var(--color-card);
+    color: var(--color-ink);
+    font-weight: 600;
+  }
+
+  .btn-wax:disabled,
+  .btn-olive:disabled,
+  .btn-quiet:disabled {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .word-in,
+  .time-pulse {
+    animation: none;
+  }
+}

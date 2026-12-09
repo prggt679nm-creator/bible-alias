@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { WORDS, libraryUrl, webUrl, type WordCard } from "@/data/words";
 
-type Deck = "glossary" | "insight" | "both";
+type Deck = "glossary" | "insight" | "both" | "hard";
 type Phase = "setup" | "ready" | "play" | "review" | "win";
 type Mark = "guess" | "skip" | "taboo";
 type Team = { id: string; name: string; score: number };
@@ -48,9 +48,11 @@ function beep(freq: number, ms: number) {
 
 export function AliasGame() {
   const counts = useMemo(() => {
-    const glossary = WORDS.filter((w) => w.source === "glossary").length;
-    const insight = WORDS.filter((w) => w.source === "insight").length;
-    return { glossary, insight, both: glossary + insight };
+    const common = WORDS.filter((word) => word.level !== "hard");
+    const glossary = common.filter((word) => word.source === "glossary").length;
+    const insight = common.filter((word) => word.source === "insight").length;
+    const hard = WORDS.filter((word) => word.level === "hard").length;
+    return { glossary, insight, both: glossary + insight, hard };
   }, []);
 
   const [deck, setDeck] = useState<Deck>("both");
@@ -85,7 +87,10 @@ export function AliasGame() {
   }, 0);
 
   function poolFor(nextDeck: Deck) {
-    return WORDS.filter((word) => nextDeck === "both" || word.source === nextDeck);
+    if (nextDeck === "hard") return WORDS.filter((word) => word.level === "hard");
+    return WORDS.filter(
+      (word) => word.level !== "hard" && (nextDeck === "both" || word.source === nextDeck),
+    );
   }
 
   function draw(bag: WordCard[]) {
@@ -253,7 +258,11 @@ export function AliasGame() {
           </div>
           <Sheet className="flex flex-1 flex-col">
             <p className="text-xs font-semibold tracking-[0.16em] text-muted uppercase">
-              {card.source === "glossary" ? "Словарь" : "Понимание Писания"}
+              {card.level === "hard"
+                ? "Сложные"
+                : card.source === "glossary"
+                  ? "Словарь"
+                  : "Понимание Писания"}
             </p>
             <h2 className="font-display mt-3 text-4xl leading-[1.1] font-semibold text-balance">
               {card.term}
@@ -356,9 +365,10 @@ function Setup({
   onStart: () => void;
 }) {
   const options: { id: Deck; title: string; note: string }[] = [
+    { id: "both", title: "Вместе", note: `${counts.both} знакомых слов` },
     { id: "glossary", title: "Словарь", note: `${counts.glossary} статей словаря` },
-    { id: "insight", title: "Понимание Писания", note: `${counts.insight} имён и тем` },
-    { id: "both", title: "Вместе", note: `${counts.both} слов` },
+    { id: "insight", title: "Понимание Писания", note: `${counts.insight} известных имён и тем` },
+    { id: "hard", title: "Сложные", note: `${counts.hard} редких имён и названий` },
   ];
   return (
     <section className="flex flex-1 flex-col gap-6">

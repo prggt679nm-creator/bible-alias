@@ -3,6 +3,7 @@ import {
   BookOpen,
   Check,
   Plus,
+  Search,
   SkipForward,
   Timer,
   Trophy,
@@ -13,7 +14,8 @@ import {
 import { WORDS, libraryUrl, webUrl, type WordCard } from "@/data/words";
 
 type Deck = "glossary" | "insight" | "both" | "hard";
-type Phase = "setup" | "ready" | "play" | "review" | "win";
+type LexiconId = "glossary" | "insight" | "hard";
+type Phase = "setup" | "lexicon" | "ready" | "play" | "review" | "win";
 type Mark = "guess" | "skip" | "taboo";
 type Team = { id: string; name: string; score: number };
 type Played = { card: WordCard; mark: Mark };
@@ -220,9 +222,12 @@ export function AliasGame() {
           onSeconds={setSeconds}
           onGoal={setGoal}
           onTeams={setTeams}
+          onBrowse={() => setPhase("lexicon")}
           onStart={beginMatch}
         />
       ) : null}
+
+      {phase === "lexicon" ? <Lexicon onBack={() => setPhase("setup")} /> : null}
 
       {phase === "ready" && team ? (
         <section className="flex flex-1 flex-col">
@@ -351,6 +356,7 @@ function Setup({
   onSeconds,
   onGoal,
   onTeams,
+  onBrowse,
   onStart,
 }: {
   counts: Record<Deck, number>;
@@ -362,6 +368,7 @@ function Setup({
   onSeconds: (n: (typeof TIMES)[number]) => void;
   onGoal: (n: (typeof GOALS)[number]) => void;
   onTeams: (teams: Team[]) => void;
+  onBrowse: () => void;
   onStart: () => void;
 }) {
   const options: { id: Deck; title: string; note: string }[] = [
@@ -430,7 +437,10 @@ function Setup({
           ) : null}
         </div>
       </div>
-      <button type="button" onClick={onStart} disabled={counts[deck] === 0} className="btn-wax mt-auto">
+      <button type="button" onClick={onBrowse} className="btn-quiet">
+        <BookOpen size={16} /> Словари
+      </button>
+      <button type="button" onClick={onStart} disabled={counts[deck] === 0} className="btn-wax">
         К игре
       </button>
     </section>
@@ -546,4 +556,160 @@ function RoundList({ round }: { round: Played[] }) {
 
 function Sheet({ children, className = "" }: { children: ReactNode; className?: string }) {
   return <div className={`rounded-card border border-line bg-card p-5 ${className}`}>{children}</div>;
+}
+
+const LETTERS = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ".split("");
+
+const LEXICONS: { id: LexiconId; title: string }[] = [
+  { id: "glossary", title: "Словарь" },
+  { id: "insight", title: "Понимание" },
+  { id: "hard", title: "Сложные" },
+];
+
+function fold(value: string) {
+  return value.toLocaleLowerCase("ru").replaceAll("ё", "е");
+}
+
+function letterOf(term: string) {
+  return term.trim().charAt(0).toLocaleUpperCase("ru");
+}
+
+function lexiconWords(id: LexiconId) {
+  const list =
+    id === "hard"
+      ? WORDS.filter((word) => word.level === "hard")
+      : WORDS.filter((word) => word.level !== "hard" && word.source === id);
+  return [...list].sort((a, b) => a.term.localeCompare(b.term, "ru"));
+}
+
+function Lexicon({ onBack }: { onBack: () => void }) {
+  const [book, setBook] = useState<LexiconId>("glossary");
+  const [query, setQuery] = useState("");
+  const [letter, setLetter] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const words = useMemo(() => lexiconWords(book), [book]);
+  const present = useMemo(() => new Set(words.map((word) => letterOf(word.term))), [words]);
+  const needle = fold(query.trim());
+  const shown = useMemo(() => {
+    if (needle) return words.filter((word) => fold(word.term).includes(needle)).slice(0, 80);
+    if (!letter) return [];
+    return words.filter((word) => letterOf(word.term) === letter);
+  }, [words, needle, letter]);
+  const found = needle ? words.filter((word) => fold(word.term).includes(needle)).length : shown.length;
+
+  return (
+    <section className="flex flex-1 flex-col gap-4">
+      <button type="button" onClick={onBack} className="btn-quiet">
+        К настройкам
+      </button>
+      <div className="flex gap-2">
+        {LEXICONS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => {
+              setBook(item.id);
+              setLetter(null);
+              setOpenId(null);
+            }}
+            className={`h-11 flex-1 rounded-full border px-2 text-sm font-semibold ${
+              book === item.id ? "border-ink bg-ink text-paper" : "border-line bg-card text-ink"
+            }`}
+          >
+            {item.title}
+          </button>
+        ))}
+      </div>
+      <label className="flex h-12 items-center gap-2 rounded-card border border-line bg-card px-3">
+        <Search size={16} className="shrink-0 text-muted" />
+        <input
+          value={query}
+          onChange={(event) => {
+            setQuery(event.target.value);
+            setOpenId(null);
+          }}
+          placeholder="Найти слово"
+          aria-label="Найти слово"
+          className="min-w-0 flex-1 bg-transparent text-ink outline-none"
+        />
+      </label>
+      <div className="flex gap-1.5 overflow-x-auto pb-1">
+        {LETTERS.map((item) => {
+          const has = present.has(item);
+          const active = letter === item && !needle;
+          return (
+            <button
+              key={item}
+              type="button"
+              disabled={!has}
+              onClick={() => {
+                setLetter(item);
+                setQuery("");
+                setOpenId(null);
+              }}
+              className={`grid size-9 shrink-0 place-items-center rounded-full border text-sm font-semibold ${
+                active
+                  ? "border-wax bg-wax text-card"
+                  : has
+                    ? "border-line bg-card text-ink"
+                    : "border-transparent text-line"
+              }`}
+            >
+              {item}
+            </button>
+          );
+        })}
+      </div>
+      <p className="text-sm text-muted">
+        {needle
+          ? found === 0
+            ? "Ничего не нашлось"
+            : `Найдено ${found}${found > shown.length ? `, показаны ${shown.length}` : ""}`
+          : letter
+            ? `${shown.length} на «${letter}» · всего ${words.length}`
+            : `${words.length} слов. Выберите букву или введите слово.`}
+      </p>
+      <ul className="grid gap-2">
+        {shown.map((word) => {
+          const open = openId === word.id;
+          return (
+            <li key={word.id} className="rounded-card border border-line bg-card">
+              <button
+                type="button"
+                aria-expanded={open}
+                onClick={() => setOpenId(open ? null : word.id)}
+                className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
+              >
+                <span className="font-semibold">{word.term}</span>
+                <BookOpen size={16} className="shrink-0 text-muted" />
+              </button>
+              {open ? (
+                <div className="px-4 pb-4">
+                  {word.hint ? <p className="text-sm leading-relaxed text-ink">{word.hint}</p> : null}
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    <a
+                      className="btn-wax no-underline"
+                      href={libraryUrl(word.docid)}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                    >
+                      JW Library
+                    </a>
+                    <a
+                      className="btn-quiet no-underline"
+                      href={webUrl(word.docid)}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                    >
+                      jw.org
+                    </a>
+                  </div>
+                </div>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
 }

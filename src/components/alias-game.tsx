@@ -554,6 +554,9 @@ function Setup({
       <button type="button" onClick={onBrowse} className="btn-quiet">
         <BookOpen size={16} /> Словари
       </button>
+      <p className="text-sm leading-relaxed text-muted">
+        После первого открытия партия и словари работают без интернета. Статьи на jw.org — только с сетью.
+      </p>
       <button type="button" onClick={onStart} disabled={counts[deck] === 0} className="btn-wax">
         К игре
       </button>

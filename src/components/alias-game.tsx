@@ -782,12 +782,12 @@ function Lexicon({ onBack }: { onBack: () => void }) {
       </div>
       <p className="text-sm text-muted">
         {needle
-          ? found === 0
+          ? found.length === 0
             ? "Ничего не нашлось"
-            : `Найдено ${found}${found > shown.length ? `, показаны ${shown.length}` : ""}`
+            : `Найдено ${found.length}${found.length > shown.length ? `, показаны ${shown.length}` : ""}`
           : letter
             ? `${shown.length} на «${letter}» · всего ${words.length}`
-            : `${words.length} слов. Выберите букву или введите слово.`}
+            : `Показаны ${shown.length} из ${words.length}. Можно выбрать букву или искать.`}
       </p>
       <ul className="grid gap-2">
         {shown.map((word) => {

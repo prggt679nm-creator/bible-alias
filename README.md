@@ -9,7 +9,7 @@
 - **JW Library** — открывает статью в приложении (`jw.org/finder`, его перехватывает JW Library).
 - **jw.org** — та же статья в браузере. В конце адреса стоит `#suppress_app_links`, поэтому ссылка не уходит в приложение.
 
-Игра открывается с GitHub Pages, без Vercel: [prggt679nm-creator.github.io/bible-alias](https://prggt679nm-creator.github.io/bible-alias/).
+Игра рассчитана на GitHub Pages, без Vercel: [prggt679nm-creator.github.io/bible-alias](https://prggt679nm-creator.github.io/bible-alias/). Адрес заработает после того, как в настройках репозитория источник Pages будет «GitHub Actions».
 
 После первого открытия сайта партия и словари сохраняются на телефоне и дальше работают без интернета. Ссылки на статьи по-прежнему открывают JW Library и jw.org, для них сеть нужна.
 
@@ -28,4 +28,4 @@ npm run dev
 
 Исходники: [github.com/prggt679nm-creator/bible-alias](https://github.com/prggt679nm-creator/bible-alias).
 
-Проект собирается командой `npm run build` и может выкладываться на Vercel. Обычная ссылка для игры — GitHub Pages: пуш в `main` запускает сборку статической страницы.
+Сайт для игры — GitHub Pages, не Vercel: [prggt679nm-creator.github.io/bible-alias](https://prggt679nm-creator.github.io/bible-alias/). Чтобы адрес открылся, в репозитории один раз нужно включить Pages: Settings → Pages → Source: GitHub Actions. Пуш в `main` уже собирает статическую страницу.

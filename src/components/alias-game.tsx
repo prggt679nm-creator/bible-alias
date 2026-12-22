@@ -11,10 +11,10 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
-import { WORDS, libraryUrl, webUrl, type WordCard } from "@/data/words";
+import { WORDS, isPlayable, libraryUrl, webUrl, type WordCard } from "@/data/words";
 
-type Deck = "glossary" | "insight" | "both" | "hard";
-type LexiconId = "glossary" | "insight" | "hard";
+type DeckId = "glossary" | "insight" | "hard";
+type LexiconId = DeckId;
 type Phase = "setup" | "lexicon" | "ready" | "play" | "common" | "review" | "win";
 type Mark = "guess" | "skip" | "taboo";
 type Team = { id: string; name: string; score: number };
@@ -73,14 +73,16 @@ function ring() {
 
 export function AliasGame() {
   const counts = useMemo(() => {
-    const common = WORDS.filter((word) => word.level !== "hard");
-    const glossary = common.filter((word) => word.source === "glossary").length;
-    const insight = common.filter((word) => word.source === "insight").length;
-    const hard = WORDS.filter((word) => word.level === "hard").length;
-    return { glossary, insight, both: glossary + insight, hard };
+    const playable = WORDS.filter(isPlayable);
+    return {
+      glossary: playable.filter((word) => word.level !== "hard" && word.source === "glossary").length,
+      insight: playable.filter((word) => word.level !== "hard" && word.source === "insight").length,
+      hard: playable.filter((word) => word.level === "hard").length,
+    };
   }, []);
 
-  const [deck, setDeck] = useState<Deck>("both");
+  const [decks, setDecks] = useState<DeckId[]>(["glossary", "insight"]);
+  const [decksReady, setDecksReady] = useState(false);
   const [seconds, setSeconds] = useState<(typeof TIMES)[number]>(60);
   const [goal, setGoal] = useState<(typeof GOALS)[number]>(25);
   const [sound, setSound] = useState(true);
@@ -111,12 +113,37 @@ export function AliasGame() {
     return sum;
   }, 0);
 
-  function poolFor(nextDeck: Deck) {
-    if (nextDeck === "hard") return WORDS.filter((word) => word.level === "hard");
-    return WORDS.filter(
-      (word) => word.level !== "hard" && (nextDeck === "both" || word.source === nextDeck),
-    );
+  function poolFor(selected: DeckId[]) {
+    const on = new Set(selected);
+    return WORDS.filter((word) => {
+      if (!isPlayable(word)) return false;
+      if (word.level === "hard") return on.has("hard");
+      return on.has(word.source);
+    });
   }
+
+  useEffect(() => {
+    const raw = localStorage.getItem("alias-decks");
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw) as unknown;
+        if (Array.isArray(parsed)) {
+          const next = parsed.filter(
+            (id): id is DeckId => id === "glossary" || id === "insight" || id === "hard",
+          );
+          if (next.length > 0) setDecks(next);
+        }
+      } catch {
+        /* keep the default pair */
+      }
+    }
+    setDecksReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (!decksReady) return;
+    localStorage.setItem("alias-decks", JSON.stringify(decks));
+  }, [decks, decksReady]);
 
   function draw(bag: WordCard[]) {
     const next = bag[0] ?? null;
@@ -134,14 +161,14 @@ export function AliasGame() {
       score: 0,
     }));
     setTeams(named);
-    bagRef.current = shuffle(poolFor(deck));
+    bagRef.current = shuffle(poolFor(decks));
     setTurn(0);
     setRound([]);
     setPhase("ready");
   }
 
   function startTurn() {
-    if (bagRef.current.length === 0) bagRef.current = shuffle(poolFor(deck));
+    if (bagRef.current.length === 0) bagRef.current = shuffle(poolFor(decks));
     closedRef.current = false;
     setRound([]);
     setLeft(seconds);
@@ -236,11 +263,11 @@ export function AliasGame() {
       {phase === "setup" ? (
         <Setup
           counts={counts}
-          deck={deck}
+          decks={decks}
           seconds={seconds}
           goal={goal}
           teams={teams}
-          onDeck={setDeck}
+          onDecks={setDecks}
           onSeconds={setSeconds}
           onGoal={setGoal}
           onTeams={setTeams}
@@ -260,7 +287,7 @@ export function AliasGame() {
               Передайте телефон объясняющему. Слово называть нельзя — только смысл.
             </p>
             <p className="mt-4 text-sm text-ink">
-              {seconds} с · до {goal} очков · в колоде {poolFor(deck).length}
+              {seconds} с · до {goal} очков · в колоде {poolFor(decks).length}
             </p>
           </Sheet>
           <div className="mt-auto grid gap-3 pt-6">
@@ -462,54 +489,74 @@ export function AliasGame() {
 
 function Setup({
   counts,
-  deck,
+  decks,
   seconds,
   goal,
   teams,
-  onDeck,
+  onDecks,
   onSeconds,
   onGoal,
   onTeams,
   onBrowse,
   onStart,
 }: {
-  counts: Record<Deck, number>;
-  deck: Deck;
+  counts: Record<DeckId, number>;
+  decks: DeckId[];
   seconds: number;
   goal: number;
   teams: Team[];
-  onDeck: (deck: Deck) => void;
+  onDecks: (decks: DeckId[]) => void;
   onSeconds: (n: (typeof TIMES)[number]) => void;
   onGoal: (n: (typeof GOALS)[number]) => void;
   onTeams: (teams: Team[]) => void;
   onBrowse: () => void;
   onStart: () => void;
 }) {
-  const options: { id: Deck; title: string; note: string }[] = [
-    { id: "both", title: "Вместе", note: `${counts.both} знакомых слов` },
+  const options: { id: DeckId; title: string; note: string }[] = [
     { id: "glossary", title: "Словарь", note: `${counts.glossary} статей словаря` },
-    { id: "insight", title: "Понимание Писания", note: `${counts.insight} известных имён и тем` },
+    { id: "insight", title: "Понимание Писания", note: `${counts.insight} знакомых имён и тем` },
     { id: "hard", title: "Сложные", note: `${counts.hard} редких имён и названий` },
   ];
+  const selected = options.filter((option) => decks.includes(option.id));
+  const total = selected.reduce((sum, option) => sum + counts[option.id], 0);
+  function toggle(id: DeckId) {
+    onDecks(decks.includes(id) ? decks.filter((item) => item !== id) : [...decks, id]);
+  }
   return (
     <section className="flex flex-1 flex-col gap-6">
       <div>
         <h2 className="text-xs font-semibold tracking-[0.16em] text-muted uppercase">Откуда слова</h2>
+        <p className="mt-2 text-sm text-muted">Поставьте галочку — словарь добавится в колоду.</p>
         <div className="mt-3 grid gap-2">
-          {options.map((option) => (
-            <button
-              key={option.id}
-              type="button"
-              onClick={() => onDeck(option.id)}
-              className={`rounded-card border px-4 py-3 text-left ${
-                deck === option.id ? "border-wax bg-card" : "border-line bg-paper"
-              }`}
-            >
-              <span className="block font-semibold">{option.title}</span>
-              <span className="text-sm text-muted">{option.note}</span>
-            </button>
-          ))}
+          {options.map((option) => {
+            const on = decks.includes(option.id);
+            return (
+              <button
+                key={option.id}
+                type="button"
+                role="checkbox"
+                aria-checked={on}
+                onClick={() => toggle(option.id)}
+                className={`flex items-center gap-3 rounded-card border px-4 py-3 text-left ${
+                  on ? "border-wax bg-card" : "border-line bg-paper"
+                }`}
+              >
+                <span
+                  className={`grid size-6 shrink-0 place-items-center rounded-md border ${
+                    on ? "border-wax bg-wax text-card" : "border-line bg-card text-transparent"
+                  }`}
+                >
+                  <Check size={14} />
+                </span>
+                <span>
+                  <span className="block font-semibold">{option.title}</span>
+                  <span className="text-sm text-muted">{option.note}</span>
+                </span>
+              </button>
+            );
+          })}
         </div>
+        <p className="mt-2 text-sm text-ink">В игре {total} слов</p>
       </div>
       <Choice label="Время хода" values={TIMES} current={seconds} suffix=" с" onPick={onSeconds} />
       <Choice label="Очков до победы" values={GOALS} current={goal} onPick={onGoal} />
@@ -557,7 +604,7 @@ function Setup({
       <p className="text-sm leading-relaxed text-muted">
         После первого открытия партия и словари работают без интернета. Статьи на jw.org — только с сетью.
       </p>
-      <button type="button" onClick={onStart} disabled={counts[deck] === 0} className="btn-wax">
+      <button type="button" onClick={onStart} disabled={total === 0} className="btn-wax">
         К игре
       </button>
     </section>
@@ -690,8 +737,8 @@ function Lexicon({ onBack }: { onBack: () => void }) {
   const [openId, setOpenId] = useState<string | null>(null);
 
   const words = useMemo(() => {
-    if (lexicon === "hard") return WORDS.filter((w) => w.level === "hard");
-    return WORDS.filter((w) => w.level !== "hard" && w.source === lexicon);
+    if (lexicon === "hard") return WORDS.filter((w) => isPlayable(w) && w.level === "hard");
+    return WORDS.filter((w) => isPlayable(w) && w.level !== "hard" && w.source === lexicon);
   }, [lexicon]);
 
   const byLetter = useMemo(() => {

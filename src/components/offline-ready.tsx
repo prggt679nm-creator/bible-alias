@@ -1,15 +1,16 @@
 import { useEffect } from "react";
 
-const CACHE = "bible-alias-v1";
+const CACHE = "bible-alias-v2";
 
 function localUrls() {
-  const urls = new Set<string>([new URL("/", location.origin).href]);
+  const base = new URL(import.meta.env.BASE_URL || "/", location.origin);
+  const urls = new Set<string>([base.href]);
   const add = (value: string | null) => {
     if (!value) return;
     try {
       const url = new URL(value, location.origin);
       if (url.origin !== location.origin) return;
-      if (url.pathname === "/sw.js" || url.pathname.startsWith("/api/") || url.pathname.startsWith("/auth/")) {
+      if (url.pathname.endsWith("/sw.js") || url.pathname.includes("/api/") || url.pathname.includes("/auth/")) {
         return;
       }
       urls.add(url.href);
@@ -17,7 +18,7 @@ function localUrls() {
       /* skip a malformed url */
     }
   };
-  if (location.pathname === "/") add(location.href);
+  if (location.href.startsWith(base.href)) add(location.href);
   for (const el of document.querySelectorAll("script[src], link[href]")) {
     add(el.getAttribute("src") || el.getAttribute("href"));
   }
@@ -60,7 +61,9 @@ async function warmCache() {
 export function OfflineReady() {
   useEffect(() => {
     if (!import.meta.env.PROD) return;
-    if ("serviceWorker" in navigator) void navigator.serviceWorker.register("/sw.js");
+    if ("serviceWorker" in navigator) {
+      void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`);
+    }
     void warmCache();
     window.addEventListener("load", () => void warmCache(), { once: true });
     const observer = new PerformanceObserver(() => void warmCache());

@@ -16,11 +16,64 @@ type DeckId = "glossary" | "insight" | "hard";
 type LexiconId = DeckId;
 type Phase = "setup" | "lexicon" | "ready" | "play" | "common" | "review" | "win";
 type Mark = "guess" | "skip" | "taboo";
+type PlayMode = "teams" | "circle";
 type Team = { id: string; name: string; score: number };
 type Played = { card: WordCard; mark: Mark };
 
 const TIMES = [30, 45, 60, 90] as const;
 const GOALS = [15, 25, 40] as const;
+
+const TEAM_NAMES = [
+  "Садукеи",
+  "Фарисеи",
+  "Левиты",
+  "Назореи",
+  "Пророки",
+  "Апостолы",
+  "Книжники",
+  "Мытари",
+  "Галилеяне",
+  "Иудеи",
+  "Самаряне",
+  "Ефесяне",
+  "Коринфяне",
+  "Римляне",
+  "Филистимляне",
+  "Ниневитяне",
+  "Вавилоняне",
+  "Пастухи",
+] as const;
+
+const PLAYER_NAMES = [
+  "Пётр",
+  "Павел",
+  "Мария",
+  "Фома",
+  "Иоанн",
+  "Марфа",
+  "Лука",
+  "Тимофей",
+  "Лидия",
+  "Варнава",
+  "Сила",
+  "Стефан",
+  "Андрей",
+  "Руфь",
+  "Есфирь",
+  "Даниил",
+] as const;
+
+function freshSides(pool: readonly string[], count: number): Team[] {
+  return Array.from({ length: count }, (_, index) => ({
+    id: pool[index],
+    name: pool[index],
+    score: 0,
+  }));
+}
+
+function nextName(used: string[], pool: readonly string[]) {
+  return pool.find((name) => !used.includes(name)) ?? pool[used.length % pool.length];
+}
 
 function shuffle<T>(list: T[]): T[] {
   const next = [...list];
@@ -85,10 +138,9 @@ export function AliasGame() {
   const [seconds, setSeconds] = useState<(typeof TIMES)[number]>(60);
   const [goal, setGoal] = useState<(typeof GOALS)[number]>(25);
   const [sound, setSound] = useState(true);
-  const [teams, setTeams] = useState<Team[]>([
-    { id: "a", name: "Команда 1", score: 0 },
-    { id: "b", name: "Команда 2", score: 0 },
-  ]);
+  const [mode, setMode] = useState<PlayMode>("teams");
+  const [teams, setTeams] = useState<Team[]>(() => freshSides(TEAM_NAMES, 2));
+  const [players, setPlayers] = useState<Team[]>(() => freshSides(PLAYER_NAMES, 4));
   const [turn, setTurn] = useState(0);
   const [phase, setPhase] = useState<Phase>("setup");
   const [card, setCard] = useState<WordCard | null>(null);
@@ -105,7 +157,10 @@ export function AliasGame() {
   soundRef.current = sound;
   roundRef.current = round;
 
-  const team = teams[turn % teams.length];
+  const roster = mode === "teams" ? teams : players;
+  const setRoster = mode === "teams" ? setTeams : setPlayers;
+  const namePool = mode === "teams" ? TEAM_NAMES : PLAYER_NAMES;
+  const team = roster[turn % roster.length];
   const roundScore = round.reduce((sum, item) => {
     if (item.mark === "guess") return sum + 1;
     if (item.mark === "taboo") return sum - 1;
@@ -136,13 +191,16 @@ export function AliasGame() {
         /* keep the default pair */
       }
     }
+    const rawMode = localStorage.getItem("alias-mode");
+    if (rawMode === "teams" || rawMode === "circle") setMode(rawMode);
     setDecksReady(true);
   }, []);
 
   useEffect(() => {
     if (!decksReady) return;
     localStorage.setItem("alias-decks", JSON.stringify(decks));
-  }, [decks, decksReady]);
+    localStorage.setItem("alias-mode", mode);
+  }, [decks, decksReady, mode]);
 
   function draw(bag: WordCard[]) {
     const next = bag[0] ?? null;
@@ -154,12 +212,12 @@ export function AliasGame() {
   }
 
   function beginMatch() {
-    const named = teams.map((item, index) => ({
+    const named = roster.map((item, index) => ({
       ...item,
-      name: item.name.trim() || `Команда ${index + 1}`,
+      name: item.name.trim() || namePool[index % namePool.length],
       score: 0,
     }));
-    setTeams(named);
+    setRoster(named);
     bagRef.current = shuffle(poolFor(decks));
     setTurn(0);
     setRound([]);
@@ -184,10 +242,10 @@ export function AliasGame() {
       if (item.mark === "taboo") return sum - 1;
       return sum;
     }, 0);
-    const nextTeams = teams.map((item, index) =>
-      index === turn % teams.length ? { ...item, score: item.score + delta } : item,
+    const nextTeams = roster.map((item, index) =>
+      index === turn % roster.length ? { ...item, score: item.score + delta } : item,
     );
-    setTeams(nextTeams);
+    setRoster(nextTeams);
     setRound(played);
     const leader = [...nextTeams].sort((a, b) => b.score - a.score)[0];
     setPhase(leader && leader.score >= goal ? "win" : "review");
@@ -195,7 +253,7 @@ export function AliasGame() {
 
   endRef.current = () => {
     if (closedRef.current) return;
-    // Keep the current word visible and open it for both teams.
+    // Keep the current word visible so everyone can still guess it.
     if (soundRef.current) ring();
     setLeft(0);
     setPhase("common");
@@ -238,6 +296,30 @@ export function AliasGame() {
     return () => cancelAnimationFrame(frame);
   }, [phase, seconds]);
 
+  function awardLastWord(winnerId: string) {
+    if (closedRef.current || !cardRef.current) return;
+    const played = [...roundRef.current, { card: cardRef.current, mark: "guess" as Mark }];
+    roundRef.current = played;
+    const explainingIdx = turn % roster.length;
+    const deltaExplaining = played.slice(0, -1).reduce((sum, item) => {
+      if (item.mark === "guess") return sum + 1;
+      if (item.mark === "taboo") return sum - 1;
+      return sum;
+    }, 0);
+    const next = roster.map((item, index) => {
+      let score = item.score;
+      if (index === explainingIdx) score += deltaExplaining;
+      if (item.id === winnerId) score += 1;
+      return { ...item, score };
+    });
+    closedRef.current = true;
+    cardRef.current = null;
+    setRoster(next);
+    setRound(played);
+    const leader = [...next].sort((a, b) => b.score - a.score)[0];
+    setPhase(leader && leader.score >= goal ? "win" : "review");
+  }
+
   const hot = left <= 5;
   const playing = phase === "play" || phase === "common";
 
@@ -256,6 +338,7 @@ export function AliasGame() {
           <div className="min-w-0">
             <p className="truncate text-lg font-semibold tracking-tight">{team?.name}</p>
             <p className="text-sm text-muted">
+              {mode === "circle" ? "объясняет всем · " : ""}
               {team?.score ?? 0} из {goal}
             </p>
           </div>
@@ -267,7 +350,7 @@ export function AliasGame() {
         </header>
       )}
 
-      {phase !== "setup" && phase !== "lexicon" ? <Scores teams={teams} activeId={team?.id} /> : null}
+      {phase !== "setup" && phase !== "lexicon" ? <Scores teams={roster} activeId={team?.id} /> : null}
 
       {phase === "setup" ? (
         <Setup
@@ -275,11 +358,13 @@ export function AliasGame() {
           decks={decks}
           seconds={seconds}
           goal={goal}
-          teams={teams}
+          mode={mode}
+          roster={roster}
           onDecks={setDecks}
           onSeconds={setSeconds}
           onGoal={setGoal}
-          onTeams={setTeams}
+          onMode={setMode}
+          onRoster={setRoster}
           onBrowse={() => setPhase("lexicon")}
           onStart={beginMatch}
         />
@@ -296,7 +381,10 @@ export function AliasGame() {
               <p className="play-kicker">Передайте телефон</p>
               <h2 className="play-word">{team.name}</h2>
               <p className="max-w-xs text-sm leading-relaxed text-muted">
-                Объясняйте смысл. Само слово называть нельзя. {seconds} секунд на ход.
+                {mode === "circle"
+                  ? "Этот человек объясняет всем. Остальные отгадывают. Слово называть нельзя."
+                  : "Объясняйте смысл. Само слово называть нельзя."}{" "}
+                {seconds} секунд на ход.
               </p>
             </div>
           </div>
@@ -358,7 +446,7 @@ export function AliasGame() {
             <p className="text-sm font-semibold text-accent">Общее слово</p>
             <h2 className="word">{card.term}</h2>
             <p className="max-w-xs text-sm leading-relaxed text-muted">
-              Обе команды могут отгадывать.
+              {mode === "circle" ? "Время вышло. Засчитайте слово, если его успели назвать." : "Обе команды могут отгадывать."}
             </p>
             {hintOpen ? (
               <p className="max-w-xs text-sm leading-relaxed text-muted">{card.hint}</p>
@@ -369,40 +457,21 @@ export function AliasGame() {
             )}
           </div>
           <div className="mt-4 grid gap-2">
-            {teams.map((t) => (
+            {mode === "circle" ? (
               <button
-                key={t.id}
                 type="button"
-                onClick={() => {
-                  if (closedRef.current) return;
-                  const played = [...roundRef.current, { card, mark: "guess" as Mark }];
-                  roundRef.current = played;
-                  const explainingIdx = turn % teams.length;
-                  const deltaExplaining = played
-                    .slice(0, -1)
-                    .reduce((sum, item) => {
-                      if (item.mark === "guess") return sum + 1;
-                      if (item.mark === "taboo") return sum - 1;
-                      return sum;
-                    }, 0);
-                  const nextTeams = teams.map((item, index) => {
-                    let score = item.score;
-                    if (index === explainingIdx) score += deltaExplaining;
-                    if (item.id === t.id) score += 1;
-                    return { ...item, score };
-                  });
-                  closedRef.current = true;
-                  cardRef.current = null;
-                  setTeams(nextTeams);
-                  setRound(played);
-                  const leader = [...nextTeams].sort((a, b) => b.score - a.score)[0];
-                  setPhase(leader && leader.score >= goal ? "win" : "review");
-                }}
+                onClick={() => awardLastWord(team.id)}
                 className="btn-primary"
               >
-                <Check size={18} /> {t.name}
+                <Check size={18} /> Угадали
               </button>
-            ))}
+            ) : (
+              roster.map((t) => (
+                <button key={t.id} type="button" onClick={() => awardLastWord(t.id)} className="btn-primary">
+                  <Check size={18} /> {t.name}
+                </button>
+              ))
+            )}
             <button
               type="button"
               onClick={() => {
@@ -428,6 +497,7 @@ export function AliasGame() {
             setTurn((n) => n + 1);
             setPhase("ready");
           }}
+          nextLabel={mode === "circle" ? "Следующий" : "Следующая команда"}
         />
       ) : null}
 
@@ -435,10 +505,10 @@ export function AliasGame() {
         <section className="flex flex-1 flex-col">
           <div className="word-card">
             <p className="text-sm text-muted">Победа</p>
-            <h2 className="word">{[...teams].sort((a, b) => b.score - a.score)[0]?.name}</h2>
+            <h2 className="word">{[...roster].sort((a, b) => b.score - a.score)[0]?.name}</h2>
           </div>
           <div className="group mt-4">
-            {[...teams]
+            {[...roster]
               .sort((a, b) => b.score - a.score)
               .map((item) => (
                 <div key={item.id} className="row justify-between">
@@ -506,11 +576,13 @@ function Setup({
   decks,
   seconds,
   goal,
-  teams,
+  mode,
+  roster,
   onDecks,
   onSeconds,
   onGoal,
-  onTeams,
+  onMode,
+  onRoster,
   onBrowse,
   onStart,
 }: {
@@ -518,11 +590,13 @@ function Setup({
   decks: DeckId[];
   seconds: number;
   goal: number;
-  teams: Team[];
+  mode: PlayMode;
+  roster: Team[];
   onDecks: (decks: DeckId[]) => void;
   onSeconds: (n: (typeof TIMES)[number]) => void;
   onGoal: (n: (typeof GOALS)[number]) => void;
-  onTeams: (teams: Team[]) => void;
+  onMode: (mode: PlayMode) => void;
+  onRoster: (roster: Team[]) => void;
   onBrowse: () => void;
   onStart: () => void;
 }) {
@@ -588,24 +662,32 @@ function Setup({
         </div>
       </div>
       <div>
-        <p className="section-label">Команды</p>
+        <p className="section-label">{mode === "circle" ? "По кругу" : "Команды"}</p>
         <div className="group">
-          {teams.map((item, index) => (
+          <div className="segment">
+            <button type="button" aria-pressed={mode === "teams"} onClick={() => onMode("teams")}>
+              Команды
+            </button>
+            <button type="button" aria-pressed={mode === "circle"} onClick={() => onMode("circle")}>
+              По кругу
+            </button>
+          </div>
+          {roster.map((item, index) => (
             <div key={item.id} className="row gap-2">
               <input
-                aria-label={`Название команды ${index + 1}`}
+                aria-label={mode === "circle" ? `Имя игрока ${index + 1}` : `Название команды ${index + 1}`}
                 value={item.name}
                 suppressHydrationWarning
                 onChange={(event) =>
-                  onTeams(teams.map((team) => (team.id === item.id ? { ...team, name: event.target.value } : team)))
+                  onRoster(roster.map((side) => (side.id === item.id ? { ...side, name: event.target.value } : side)))
                 }
                 className="field"
               />
-              {teams.length > 2 ? (
+              {roster.length > 2 ? (
                 <button
                   type="button"
-                  aria-label="Убрать команду"
-                  onClick={() => onTeams(teams.filter((team) => team.id !== item.id))}
+                  aria-label={mode === "circle" ? "Убрать игрока" : "Убрать команду"}
+                  onClick={() => onRoster(roster.filter((side) => side.id !== item.id))}
                   className="text-link"
                 >
                   Убрать
@@ -613,18 +695,43 @@ function Setup({
               ) : null}
             </div>
           ))}
-          {teams.length < 6 ? (
+          {roster.length < (mode === "circle" ? 8 : 6) ? (
             <button
               type="button"
               onClick={() =>
-                onTeams([...teams, { id: crypto.randomUUID(), name: `Команда ${teams.length + 1}`, score: 0 }])
+                onRoster([
+                  ...roster,
+                  {
+                    id: crypto.randomUUID(),
+                    name: nextName(
+                      roster.map((side) => side.name),
+                      mode === "circle" ? PLAYER_NAMES : TEAM_NAMES,
+                    ),
+                    score: 0,
+                  },
+                ])
               }
               className="row font-medium text-accent"
             >
-              <Plus size={18} /> Добавить команду
+              <Plus size={18} /> {mode === "circle" ? "Добавить игрока" : "Добавить команду"}
             </button>
           ) : null}
+          <button
+            type="button"
+            onClick={() => {
+              const pool = shuffle([...(mode === "circle" ? PLAYER_NAMES : TEAM_NAMES)]);
+              onRoster(roster.map((side, index) => ({ ...side, name: pool[index % pool.length] })));
+            }}
+            className="row font-medium text-accent"
+          >
+            Другие имена
+          </button>
         </div>
+        <p className="mt-2 px-4 text-sm text-muted">
+          {mode === "circle"
+            ? "Один объясняет всем, потом телефон переходит к следующему."
+            : "Команды по очереди объясняют своим."}
+        </p>
       </div>
       <button type="button" onClick={onBrowse} className="btn-quiet">
         <BookOpen size={18} /> Смотреть словари
@@ -661,11 +768,13 @@ function Review({
   delta,
   round,
   onNext,
+  nextLabel,
 }: {
   team: Team;
   delta: number;
   round: Played[];
   onNext: () => void;
+  nextLabel: string;
 }) {
   return (
     <section className="flex flex-1 flex-col">
@@ -678,7 +787,7 @@ function Review({
       </div>
       <RoundList round={round} />
       <button type="button" onClick={onNext} className="btn-primary mt-4">
-        Следующая команда
+        {nextLabel}
       </button>
     </section>
   );

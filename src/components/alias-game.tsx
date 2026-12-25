@@ -1,12 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   BookOpen,
   Check,
+  ChevronLeft,
   Plus,
   Search,
   SkipForward,
-  Timer,
-  Trophy,
   Volume2,
   VolumeX,
   X,
@@ -239,26 +238,36 @@ export function AliasGame() {
     return () => cancelAnimationFrame(frame);
   }, [phase, seconds]);
 
+  const hot = left <= 5;
+  const playing = phase === "play" || phase === "common";
+
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-lg flex-col px-4 py-6">
-      <header className="mb-5 flex items-end justify-between gap-3">
-        <div>
-          <p className="text-xs font-semibold tracking-[0.18em] text-muted uppercase">
-            Партия на одном телефоне
-          </p>
-          <h1 className="font-display text-3xl leading-none font-semibold text-ink">
-            Библейский Алиас
-          </h1>
-        </div>
-        <button
-          type="button"
-          aria-label={sound ? "Выключить звук" : "Включить звук"}
-          onClick={() => setSound((on) => !on)}
-          className="grid size-11 place-items-center rounded-full border border-line bg-card text-ink"
-        >
-          {sound ? <Volume2 size={18} /> : <VolumeX size={18} />}
-        </button>
-      </header>
+    <main className="app-shell">
+      {phase === "setup" ? (
+        <header className="flex items-start justify-between gap-3">
+          <div>
+            <h1 className="app-title">Библейский Алиас</h1>
+            <p className="app-kicker">Партия на одном телефоне</p>
+          </div>
+          <SoundButton sound={sound} onToggle={() => setSound((on) => !on)} />
+        </header>
+      ) : phase === "lexicon" ? null : (
+        <header className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="truncate text-lg font-semibold tracking-tight">{team?.name}</p>
+            <p className="text-sm text-muted">
+              {team?.score ?? 0} из {goal}
+            </p>
+          </div>
+          {playing ? (
+            <TimerRing left={phase === "common" ? 0 : left} total={seconds} hot={hot || phase === "common"} />
+          ) : (
+            <SoundButton sound={sound} onToggle={() => setSound((on) => !on)} />
+          )}
+        </header>
+      )}
+
+      {phase !== "setup" && phase !== "lexicon" ? <Scores teams={teams} activeId={team?.id} /> : null}
 
       {phase === "setup" ? (
         <Setup
@@ -279,80 +288,64 @@ export function AliasGame() {
       {phase === "lexicon" ? <Lexicon onBack={() => setPhase("setup")} /> : null}
 
       {phase === "ready" && team ? (
-        <section className="flex flex-1 flex-col">
-          <Sheet>
-            <p className="text-xs font-semibold tracking-[0.16em] text-muted uppercase">Ход</p>
-            <h2 className="font-display mt-2 text-4xl leading-tight font-semibold">{team.name}</h2>
-            <p className="mt-3 text-base leading-relaxed text-muted">
-              Передайте телефон объясняющему. Слово называть нельзя — только смысл.
-            </p>
-            <p className="mt-4 text-sm text-ink">
-              {seconds} с · до {goal} очков · в колоде {poolFor(decks).length}
-            </p>
-          </Sheet>
-          <div className="mt-auto grid gap-3 pt-6">
-            <button type="button" onClick={() => setPhase("setup")} className="btn-quiet">
-              Настройки
-            </button>
-            <button type="button" onClick={startTurn} className="btn-wax">
-              Поехали
-            </button>
+        <section className="play-stage">
+          <div className="deck">
+            <div className="deck-back" />
+            <div className="deck-mid" />
+            <div className="play-card">
+              <p className="play-kicker">Передайте телефон</p>
+              <h2 className="play-word">{team.name}</h2>
+              <p className="max-w-xs text-sm leading-relaxed text-muted">
+                Объясняйте смысл. Само слово называть нельзя. {seconds} секунд на ход.
+              </p>
+            </div>
           </div>
+          <button type="button" onClick={startTurn} className="btn-primary">
+            Поехали
+          </button>
+          <button type="button" onClick={() => setPhase("setup")} className="btn-quiet">
+            Настройки
+          </button>
         </section>
       ) : null}
 
       {phase === "play" && team && card ? (
-        <section className="flex flex-1 flex-col">
-          <div className="mb-3 flex items-center justify-between gap-3">
-            <span className="text-sm font-semibold">{team.name}</span>
-            <div
-              className={`flex min-w-24 flex-col items-center rounded-card border px-4 py-2 ${
-                left <= 5 ? "border-wax bg-wax/10 text-wax" : "border-line bg-card text-ink"
-              }`}
-            >
-              <span className="text-[10px] font-semibold tracking-[0.14em] text-muted uppercase">
-                Осталось
-              </span>
-              <span className="font-display text-4xl leading-none font-semibold tabular-nums">
-                {left}
-              </span>
+        <section className="play-stage">
+          <div className="deck">
+            <div className="deck-back" />
+            <div className="deck-mid" />
+            <div className="play-card">
+              <div
+                className={hot ? "meter meter-hot" : "meter"}
+                style={{ transform: `scaleX(${seconds > 0 ? left / seconds : 0})` }}
+              />
+              <p className="play-kicker">{deckName(card)}</p>
+              <h2 key={card.id} className="play-word word-in">
+                {card.term}
+              </h2>
+              <button
+                type="button"
+                aria-expanded={hintOpen}
+                onClick={() => setHintOpen((open) => !open)}
+                className="hint-btn"
+              >
+                {hintOpen ? card.hint : "Подсказка"}
+              </button>
             </div>
           </div>
-          <Sheet className="flex flex-1 flex-col">
-            <p className="text-xs font-semibold tracking-[0.16em] text-muted uppercase">
-              {card.level === "hard"
-                ? "Сложные"
-                : card.source === "glossary"
-                  ? "Словарь"
-                  : "Понимание Писания"}
-            </p>
-            <h2 className="font-display mt-3 text-4xl leading-[1.1] font-semibold text-balance">
-              {card.term}
-            </h2>
-            <button
-              type="button"
-              aria-expanded={hintOpen}
-              onClick={() => setHintOpen((open) => !open)}
-              className="mt-5 text-left text-sm font-semibold text-olive"
-            >
-              {hintOpen ? card.hint : "Смысл для объясняющего"}
+          <div className="play-actions">
+            <button type="button" onClick={() => mark("guess")} className="action action-guess">
+              <Check size={22} /> Угадали
             </button>
-          </Sheet>
-          <div className="mt-4 grid grid-cols-2 gap-3">
+            <button type="button" onClick={() => mark("taboo")} className="action action-taboo">
+              <X size={22} /> Сказали
+            </button>
+          </div>
+          <div className="play-side">
             <button type="button" onClick={() => mark("skip")} className="btn-quiet">
-              <SkipForward size={18} /> Пропуск
+              Пропуск
             </button>
-            <button type="button" onClick={() => mark("guess")} className="btn-olive">
-              <Check size={18} /> Угадали
-            </button>
-            <button
-              type="button"
-              onClick={() => mark("taboo")}
-              className="btn-quiet col-span-2"
-            >
-              <X size={18} /> Сказали слово · −1
-            </button>
-            <button type="button" onClick={() => endRef.current()} className="btn-quiet col-span-2">
+            <button type="button" onClick={() => endRef.current()} className="btn-quiet">
               Закончить ход
             </button>
           </div>
@@ -361,36 +354,21 @@ export function AliasGame() {
 
       {phase === "common" && card ? (
         <section className="flex flex-1 flex-col">
-          <div className="mb-3 flex items-center justify-between gap-3">
-            <span className="text-sm font-semibold text-muted">Время вышло</span>
-            <div className="flex min-w-24 flex-col items-center rounded-card border border-wax bg-wax/10 px-4 py-2 text-wax">
-              <span className="text-[10px] font-semibold tracking-[0.14em] uppercase">Звонок</span>
-              <span className="font-display text-4xl leading-none font-semibold tabular-nums">0</span>
-            </div>
-          </div>
-          <Sheet className="flex flex-1 flex-col">
-            <p className="text-xs font-semibold tracking-[0.16em] text-wax uppercase">
-              Общее слово
-            </p>
-            <h2 className="font-display mt-3 text-4xl leading-[1.1] font-semibold text-balance">
-              {card.term}
-            </h2>
-            <p className="mt-4 text-base leading-relaxed text-muted">
-              Обе команды могут отгадывать. Нажмите кнопку команды, которая угадала, или пропуск.
+          <div className="word-card">
+            <p className="text-sm font-semibold text-accent">Общее слово</p>
+            <h2 className="word">{card.term}</h2>
+            <p className="max-w-xs text-sm leading-relaxed text-muted">
+              Обе команды могут отгадывать.
             </p>
             {hintOpen ? (
-              <p className="mt-3 text-sm leading-relaxed text-ink">{card.hint}</p>
+              <p className="max-w-xs text-sm leading-relaxed text-muted">{card.hint}</p>
             ) : (
-              <button
-                type="button"
-                onClick={() => setHintOpen(true)}
-                className="mt-4 text-left text-sm font-semibold text-olive"
-              >
-                Смысл (если нужно)
+              <button type="button" onClick={() => setHintOpen(true)} className="hint-btn">
+                Подсказка
               </button>
             )}
-          </Sheet>
-          <div className="mt-4 grid gap-3">
+          </div>
+          <div className="mt-4 grid gap-2">
             {teams.map((t) => (
               <button
                 key={t.id}
@@ -399,7 +377,6 @@ export function AliasGame() {
                   if (closedRef.current) return;
                   const played = [...roundRef.current, { card, mark: "guess" as Mark }];
                   roundRef.current = played;
-                  // Credit the guessing team (may be different from the explaining team)
                   const explainingIdx = turn % teams.length;
                   const deltaExplaining = played
                     .slice(0, -1)
@@ -421,21 +398,20 @@ export function AliasGame() {
                   const leader = [...nextTeams].sort((a, b) => b.score - a.score)[0];
                   setPhase(leader && leader.score >= goal ? "win" : "review");
                 }}
-                className="btn-olive"
+                className="btn-primary"
               >
-                <Check size={18} /> Угадала: {t.name}
+                <Check size={18} /> {t.name}
               </button>
             ))}
             <button
               type="button"
               onClick={() => {
                 if (closedRef.current) return;
-                // Put the word back into the bag, finish without awarding it
                 bagRef.current = [card, ...bagRef.current];
                 cardRef.current = null;
                 finishTurn(roundRef.current);
               }}
-              className="btn-quiet"
+              className="btn-secondary"
             >
               <SkipForward size={18} /> Никто не угадал
             </button>
@@ -457,33 +433,71 @@ export function AliasGame() {
 
       {phase === "win" ? (
         <section className="flex flex-1 flex-col">
-          <Sheet>
-            <Trophy className="text-wax" />
-            <h2 className="font-display mt-3 text-4xl font-semibold">
-              {[...teams].sort((a, b) => b.score - a.score)[0]?.name}
-            </h2>
-            <ul className="mt-4 grid gap-2">
-              {[...teams]
-                .sort((a, b) => b.score - a.score)
-                .map((item) => (
-                  <li key={item.id} className="flex justify-between border-b border-line py-2">
-                    <span>{item.name}</span>
-                    <span className="font-semibold tabular-nums">{item.score}</span>
-                  </li>
-                ))}
-            </ul>
-          </Sheet>
+          <div className="word-card">
+            <p className="text-sm text-muted">Победа</p>
+            <h2 className="word">{[...teams].sort((a, b) => b.score - a.score)[0]?.name}</h2>
+          </div>
+          <div className="group mt-4">
+            {[...teams]
+              .sort((a, b) => b.score - a.score)
+              .map((item) => (
+                <div key={item.id} className="row justify-between">
+                  <span className="font-medium">{item.name}</span>
+                  <span className="font-semibold tabular-nums">{item.score}</span>
+                </div>
+              ))}
+          </div>
           {round.length > 0 ? <RoundList round={round} /> : null}
-          <button type="button" onClick={() => setPhase("setup")} className="btn-wax mt-auto">
+          <button type="button" onClick={() => setPhase("setup")} className="btn-primary mt-4">
             Новая партия
           </button>
         </section>
       ) : null}
-
-      {WORDS.length === 0 ? (
-        <p className="mt-4 text-sm text-muted">Колода ещё собирается со страниц jw.org.</p>
-      ) : null}
     </main>
+  );
+}
+
+function TimerRing({ left, total, hot }: { left: number; total: number; hot: boolean }) {
+  const pct = total <= 0 ? 0 : Math.max(0, Math.min(100, (left / total) * 100));
+  return (
+    <div className={hot ? "ring ring-hot" : "ring"} aria-label={`${left} секунд`}>
+      <svg viewBox="0 0 36 36" className="ring-svg" aria-hidden>
+        <circle cx="18" cy="18" r="15.5" className="ring-track" />
+        <circle cx="18" cy="18" r="15.5" className="ring-value" pathLength={100} strokeDasharray={`${pct} 100`} />
+      </svg>
+      <span className="ring-num">{left}</span>
+    </div>
+  );
+}
+
+function deckName(card: WordCard) {
+  if (card.level === "hard") return "Сложные";
+  return card.source === "glossary" ? "Словарь" : "Понимание Писания";
+}
+
+function SoundButton({ sound, onToggle }: { sound: boolean; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label={sound ? "Выключить звук" : "Включить звук"}
+      onClick={onToggle}
+      className="icon-btn"
+    >
+      {sound ? <Volume2 size={18} /> : <VolumeX size={18} />}
+    </button>
+  );
+}
+
+function Scores({ teams, activeId }: { teams: Team[]; activeId?: string }) {
+  return (
+    <div className="score-row">
+      {teams.map((item) => (
+        <div key={item.id} className={item.id === activeId ? "score score-live" : "score"}>
+          <span className="max-w-28 truncate">{item.name}</span>
+          <strong>{item.score}</strong>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -513,21 +527,31 @@ function Setup({
   onStart: () => void;
 }) {
   const options: { id: DeckId; title: string; note: string }[] = [
-    { id: "glossary", title: "Словарь", note: `${counts.glossary} статей словаря` },
-    { id: "insight", title: "Понимание Писания", note: `${counts.insight} знакомых имён и тем` },
-    { id: "hard", title: "Сложные", note: `${counts.hard} редких имён и названий` },
+    { id: "glossary", title: "Словарь", note: `${counts.glossary}` },
+    { id: "insight", title: "Понимание Писания", note: `${counts.insight}` },
+    { id: "hard", title: "Сложные", note: `${counts.hard}` },
   ];
-  const selected = options.filter((option) => decks.includes(option.id));
-  const total = selected.reduce((sum, option) => sum + counts[option.id], 0);
+  const total = options.reduce((sum, option) => (decks.includes(option.id) ? sum + counts[option.id] : sum), 0);
   function toggle(id: DeckId) {
     onDecks(decks.includes(id) ? decks.filter((item) => item !== id) : [...decks, id]);
   }
   return (
-    <section className="flex flex-1 flex-col gap-6">
+    <section className="flex flex-1 flex-col gap-4">
+      <div className="stage" aria-hidden>
+        <div className="sheet sheet-back" />
+        <div className="sheet sheet-mid" />
+        <div className="sheet sheet-front">
+          <p className="sheet-kicker">Объясни смысл</p>
+          <p className="sheet-word">Ковчег</p>
+          <p className="sheet-note">слово называть нельзя</p>
+        </div>
+      </div>
+      <button type="button" onClick={onStart} disabled={total === 0} className="btn-primary">
+        Играть
+      </button>
       <div>
-        <h2 className="text-xs font-semibold tracking-[0.16em] text-muted uppercase">Откуда слова</h2>
-        <p className="mt-2 text-sm text-muted">Поставьте галочку — словарь добавится в колоду.</p>
-        <div className="mt-3 grid gap-2">
+        <p className="section-label">Словари · {total} слов</p>
+        <div className="grid gap-2">
           {options.map((option) => {
             const on = decks.includes(option.id);
             return (
@@ -537,50 +561,54 @@ function Setup({
                 role="checkbox"
                 aria-checked={on}
                 onClick={() => toggle(option.id)}
-                className={`flex items-center gap-3 rounded-card border px-4 py-3 text-left ${
-                  on ? "border-wax bg-card" : "border-line bg-paper"
-                }`}
+                className={on ? "pick pick-on" : "pick"}
               >
-                <span
-                  className={`grid size-6 shrink-0 place-items-center rounded-md border ${
-                    on ? "border-wax bg-wax text-card" : "border-line bg-card text-transparent"
-                  }`}
-                >
-                  <Check size={14} />
+                <span className="pick-check">
+                  <Check size={16} />
                 </span>
-                <span>
+                <span className="min-w-0 flex-1">
                   <span className="block font-semibold">{option.title}</span>
-                  <span className="text-sm text-muted">{option.note}</span>
+                  <span className="pick-note">{option.note} слов</span>
                 </span>
               </button>
             );
           })}
         </div>
-        <p className="mt-2 text-sm text-ink">В игре {total} слов</p>
       </div>
-      <Choice label="Время хода" values={TIMES} current={seconds} suffix=" с" onPick={onSeconds} />
-      <Choice label="Очков до победы" values={GOALS} current={goal} onPick={onGoal} />
       <div>
-        <h2 className="text-xs font-semibold tracking-[0.16em] text-muted uppercase">Команды</h2>
-        <div className="mt-3 grid gap-2">
+        <p className="section-label">Время хода</p>
+        <div className="group">
+          <Choice values={TIMES} current={seconds} suffix=" с" onPick={onSeconds} />
+        </div>
+      </div>
+      <div>
+        <p className="section-label">Очков до победы</p>
+        <div className="group">
+          <Choice values={GOALS} current={goal} onPick={onGoal} />
+        </div>
+      </div>
+      <div>
+        <p className="section-label">Команды</p>
+        <div className="group">
           {teams.map((item, index) => (
-            <div key={item.id} className="flex gap-2">
+            <div key={item.id} className="row gap-2">
               <input
                 aria-label={`Название команды ${index + 1}`}
                 value={item.name}
+                suppressHydrationWarning
                 onChange={(event) =>
                   onTeams(teams.map((team) => (team.id === item.id ? { ...team, name: event.target.value } : team)))
                 }
-                className="h-12 min-w-0 flex-1 rounded-card border border-line bg-card px-3 text-ink"
+                className="field"
               />
               {teams.length > 2 ? (
                 <button
                   type="button"
                   aria-label="Убрать команду"
                   onClick={() => onTeams(teams.filter((team) => team.id !== item.id))}
-                  className="grid size-12 place-items-center rounded-card border border-line"
+                  className="text-link"
                 >
-                  <X size={16} />
+                  Убрать
                 </button>
               ) : null}
             </div>
@@ -591,57 +619,39 @@ function Setup({
               onClick={() =>
                 onTeams([...teams, { id: crypto.randomUUID(), name: `Команда ${teams.length + 1}`, score: 0 }])
               }
-              className="btn-quiet"
+              className="row font-medium text-accent"
             >
-              <Plus size={16} /> Добавить команду
+              <Plus size={18} /> Добавить команду
             </button>
           ) : null}
         </div>
       </div>
       <button type="button" onClick={onBrowse} className="btn-quiet">
-        <BookOpen size={16} /> Словари
-      </button>
-      <p className="text-sm leading-relaxed text-muted">
-        После первого открытия партия и словари работают без интернета. Статьи на jw.org — только с сетью.
-      </p>
-      <button type="button" onClick={onStart} disabled={total === 0} className="btn-wax">
-        К игре
+        <BookOpen size={18} /> Смотреть словари
       </button>
     </section>
   );
 }
 
 function Choice<T extends number>({
-  label,
   values,
   current,
   suffix = "",
   onPick,
 }: {
-  label: string;
   values: readonly T[];
   current: number;
   suffix?: string;
   onPick: (value: T) => void;
 }) {
   return (
-    <div>
-      <h2 className="text-xs font-semibold tracking-[0.16em] text-muted uppercase">{label}</h2>
-      <div className="mt-3 flex flex-wrap gap-2">
-        {values.map((value) => (
-          <button
-            key={value}
-            type="button"
-            onClick={() => onPick(value)}
-            className={`h-11 min-w-16 rounded-full border px-4 text-sm font-semibold ${
-              current === value ? "border-ink bg-ink text-paper" : "border-line bg-card text-ink"
-            }`}
-          >
-            {value}
-            {suffix}
-          </button>
-        ))}
-      </div>
+    <div className="segment">
+      {values.map((value) => (
+        <button key={value} type="button" aria-pressed={current === value} onClick={() => onPick(value)}>
+          {value}
+          {suffix}
+        </button>
+      ))}
     </div>
   );
 }
@@ -659,18 +669,15 @@ function Review({
 }) {
   return (
     <section className="flex flex-1 flex-col">
-      <Sheet>
-        <p className="text-xs font-semibold tracking-[0.16em] text-muted uppercase">Ход закрыт</p>
-        <h2 className="font-display mt-2 text-3xl font-semibold">{team.name}</h2>
-        <p className="mt-2 text-lg">
-          {delta > 0 ? `+${delta}` : delta} · теперь {team.score}
+      <div className="word-card">
+        <p className="text-sm text-muted">Ход закрыт</p>
+        <h2 className="word">{delta > 0 ? `+${delta}` : delta}</h2>
+        <p className="text-sm text-muted">
+          {team.name} · теперь {team.score}
         </p>
-        <p className="mt-2 text-sm leading-relaxed text-muted">
-          «JW Library» открывает статью в приложении. «jw.org» оставляет ту же статью в браузере.
-        </p>
-      </Sheet>
+      </div>
       <RoundList round={round} />
-      <button type="button" onClick={onNext} className="btn-wax mt-4">
+      <button type="button" onClick={onNext} className="btn-primary mt-4">
         Следующая команда
       </button>
     </section>
@@ -679,36 +686,23 @@ function Review({
 
 function RoundList({ round }: { round: Played[] }) {
   if (round.length === 0) {
-    return <p className="mt-4 text-sm text-muted">За этот ход слов не было.</p>;
+    return <p className="mt-4 text-center text-sm text-muted">За этот ход слов не было.</p>;
   }
   return (
-    <ul className="mt-4 grid gap-3">
+    <ul className="group mt-4">
       {round.map((item) => (
-        <li key={`${item.card.docid}-${item.mark}`} className="rounded-card border border-line bg-card p-3">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="font-semibold">{item.card.term}</p>
-              <p className="text-sm text-muted">
-                {item.mark === "guess" ? "+1" : item.mark === "taboo" ? "−1" : "пропуск"}
-              </p>
-            </div>
-            <BookOpen size={16} className="mt-1 text-muted" />
+        <li key={`${item.card.docid}-${item.mark}`} className="px-4 py-3">
+          <div className="flex items-baseline justify-between gap-3">
+            <p className="font-medium">{item.card.term}</p>
+            <p className={`text-sm font-semibold tabular-nums ${item.mark === "guess" ? "delta-good" : item.mark === "taboo" ? "delta-bad" : "text-muted"}`}>
+              {item.mark === "guess" ? "+1" : item.mark === "taboo" ? "−1" : "пропуск"}
+            </p>
           </div>
-          <div className="mt-3 grid grid-cols-2 gap-2">
-            <a
-              className="btn-wax no-underline"
-              href={libraryUrl(item.card.docid)}
-              target="_blank"
-              rel="noreferrer noopener"
-            >
+          <div className="mt-2 flex gap-4">
+            <a className="text-link" href={libraryUrl(item.card.docid)} target="_blank" rel="noreferrer noopener">
               JW Library
             </a>
-            <a
-              className="btn-quiet no-underline"
-              href={webUrl(item.card.docid)}
-              target="_blank"
-              rel="noreferrer noopener"
-            >
+            <a className="text-link" href={webUrl(item.card.docid)} target="_blank" rel="noreferrer noopener">
               jw.org
             </a>
           </div>
@@ -718,15 +712,11 @@ function RoundList({ round }: { round: Played[] }) {
   );
 }
 
-function Sheet({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <div className={`rounded-card border border-line bg-card p-5 ${className}`}>{children}</div>;
-}
-
 const LETTERS = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ".split("");
 
 const LEXICONS: { id: LexiconId; title: string }[] = [
   { id: "glossary", title: "Словарь" },
-  { id: "insight", title: "Понимание Писания" },
+  { id: "insight", title: "Понимание" },
   { id: "hard", title: "Сложные" },
 ];
 
@@ -755,40 +745,38 @@ function Lexicon({ onBack }: { onBack: () => void }) {
   const found = needle
     ? words.filter((w) => w.term.toLowerCase().includes(needle) || (w.hint ?? "").toLowerCase().includes(needle))
     : letter
-      ? byLetter.get(letter) ?? []
+      ? (byLetter.get(letter) ?? [])
       : words;
   const shown = found.slice(0, 80);
 
   return (
-    <section className="flex flex-1 flex-col gap-4">
-      <div className="flex items-center justify-between gap-3">
-        <button type="button" onClick={onBack} className="btn-quiet">
-          Назад
+    <section className="flex flex-1 flex-col gap-3">
+      <div className="flex items-center justify-between">
+        <button type="button" onClick={onBack} className="back-link">
+          <ChevronLeft size={22} /> Игра
         </button>
-        <h2 className="font-display text-xl font-semibold">Словари</h2>
+        <h2 className="text-lg font-semibold">Словари</h2>
         <span className="w-16" />
       </div>
-      <div className="flex flex-wrap gap-2">
+      <div className="segment">
         {LEXICONS.map((item) => (
           <button
             key={item.id}
             type="button"
+            aria-pressed={lexicon === item.id}
             onClick={() => {
               setLexicon(item.id);
               setLetter(null);
               setQuery("");
               setOpenId(null);
             }}
-            className={`rounded-full border px-3 py-1.5 text-sm font-semibold ${
-              lexicon === item.id ? "border-ink bg-ink text-paper" : "border-line bg-card text-ink"
-            }`}
           >
             {item.title}
           </button>
         ))}
       </div>
-      <div className="relative">
-        <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" />
+      <div className="search">
+        <Search size={16} className="text-muted" />
         <input
           value={query}
           onChange={(e) => {
@@ -797,77 +785,61 @@ function Lexicon({ onBack }: { onBack: () => void }) {
             setOpenId(null);
           }}
           placeholder="Поиск"
-          className="h-11 w-full rounded-card border border-line bg-card pr-3 pl-10 text-ink"
+          aria-label="Поиск"
         />
       </div>
-      <div className="flex flex-wrap gap-1.5">
+      <div className="letter-row">
         {LETTERS.map((item) => {
           const has = (byLetter.get(item) ?? []).length > 0;
-          const active = letter === item;
           return (
             <button
               key={item}
               type="button"
               disabled={!has}
+              aria-pressed={letter === item}
               onClick={() => {
                 setLetter(item);
                 setQuery("");
                 setOpenId(null);
               }}
-              className={`grid size-9 shrink-0 place-items-center rounded-full border text-sm font-semibold ${
-                active
-                  ? "border-wax bg-wax text-card"
-                  : has
-                    ? "border-line bg-card text-ink"
-                    : "border-transparent text-line"
-              }`}
+              className="letter"
             >
               {item}
             </button>
           );
         })}
       </div>
-      <p className="text-sm text-muted">
+      <p className="px-1 text-sm text-muted">
         {needle
           ? found.length === 0
             ? "Ничего не нашлось"
             : `Найдено ${found.length}${found.length > shown.length ? `, показаны ${shown.length}` : ""}`
           : letter
-            ? `${shown.length} на «${letter}» · всего ${words.length}`
-            : `Показаны ${shown.length} из ${words.length}. Можно выбрать букву или искать.`}
+            ? `${shown.length} на «${letter}»`
+            : `${words.length} слов`}
       </p>
-      <ul className="grid gap-2">
+      <ul className="group">
         {shown.map((word) => {
           const open = openId === word.id;
           return (
-            <li key={word.id} className="rounded-card border border-line bg-card">
+            <li key={word.id}>
               <button
                 type="button"
                 aria-expanded={open}
                 onClick={() => setOpenId(open ? null : word.id)}
-                className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
+                className="row justify-between"
               >
-                <span className="font-semibold">{word.term}</span>
-                <BookOpen size={16} className="shrink-0 text-muted" />
+                <span className="font-medium">{word.term}</span>
+                <BookOpen size={16} className="text-muted" />
               </button>
               {open ? (
                 <div className="px-4 pb-4">
-                  {word.hint ? <p className="text-sm leading-relaxed text-ink">{word.hint}</p> : null}
+                  {word.hint ? <p className="text-sm leading-relaxed text-muted">{word.hint}</p> : null}
                   <div className="mt-3 grid grid-cols-2 gap-2">
-                    <a
-                      className="btn-wax no-underline"
-                      href={libraryUrl(word.docid)}
-                      target="_blank"
-                      rel="noreferrer noopener"
-                    >
+                    <a className="btn-primary" href={libraryUrl(word.docid)} target="_blank" rel="noreferrer noopener">
                       JW Library
                     </a>
-                    <a
-                      className="btn-quiet no-underline"
-                      href={webUrl(word.docid)}
-                      target="_blank"
-                      rel="noreferrer noopener"
-                    >
+                    <a className="btn-secondary" href={webUrl(word.docid)} target="_blank" rel="noreferrer noopener">
                       jw.org
                     </a>
                   </div>

@@ -17,7 +17,7 @@ export const Route = createRootRoute({
         content:
           "Объясни библейское слово с jw.org. В конце раунда каждое слово открывается в JW Library.",
       },
-      { name: "theme-color", content: "#f3eadc" },
+      { name: "theme-color", content: "#f2f2f7" },
     ],
     links: [
       { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },

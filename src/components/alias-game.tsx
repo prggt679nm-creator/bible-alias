@@ -10,7 +10,7 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
-import { WORDS, isPlayable, libraryUrl, webUrl, type WordCard } from "@/data/words";
+import { WORDS, isPlayable, libraryUrl, type WordCard } from "@/data/words";
 
 type DeckId = "glossary" | "insight" | "hard";
 type LexiconId = DeckId;
@@ -800,24 +800,26 @@ function RoundList({ round }: { round: Played[] }) {
   return (
     <ul className="group mt-4">
       {round.map((item) => (
-        <li key={`${item.card.docid}-${item.mark}`} className="px-4 py-3">
+        <li key={`${item.card.docid}-${item.mark}`} className="word-sheet">
           <div className="flex items-baseline justify-between gap-3">
-            <p className="font-medium">{item.card.term}</p>
+            <p className="word-sheet-term">{item.card.term}</p>
             <p className={`text-sm font-semibold tabular-nums ${item.mark === "guess" ? "delta-good" : item.mark === "taboo" ? "delta-bad" : "text-muted"}`}>
               {item.mark === "guess" ? "+1" : item.mark === "taboo" ? "−1" : "пропуск"}
             </p>
           </div>
-          <div className="mt-2 flex gap-4">
-            <a className="text-link" href={libraryUrl(item.card.docid)} target="_blank" rel="noreferrer noopener">
-              JW Library
-            </a>
-            <a className="text-link" href={webUrl(item.card.docid)} target="_blank" rel="noreferrer noopener">
-              jw.org
-            </a>
-          </div>
+          <LibraryLink docid={item.card.docid} />
         </li>
       ))}
     </ul>
+  );
+}
+
+function LibraryLink({ docid }: { docid: string }) {
+  return (
+    <a className="lib-btn" href={libraryUrl(docid)} target="_blank" rel="noreferrer noopener">
+      <BookOpen size={16} />
+      JW Library
+    </a>
   );
 }
 
@@ -932,28 +934,18 @@ function Lexicon({ onBack }: { onBack: () => void }) {
           const open = openId === word.id;
           return (
             <li key={word.id}>
-              <button
-                type="button"
-                aria-expanded={open}
-                onClick={() => setOpenId(open ? null : word.id)}
-                className="row justify-between"
-              >
-                <span className="font-medium">{word.term}</span>
-                <BookOpen size={16} className="text-muted" />
-              </button>
-              {open ? (
-                <div className="px-4 pb-4">
-                  {word.hint ? <p className="text-sm leading-relaxed text-muted">{word.hint}</p> : null}
-                  <div className="mt-3 grid grid-cols-2 gap-2">
-                    <a className="btn-primary" href={libraryUrl(word.docid)} target="_blank" rel="noreferrer noopener">
-                      JW Library
-                    </a>
-                    <a className="btn-secondary" href={webUrl(word.docid)} target="_blank" rel="noreferrer noopener">
-                      jw.org
-                    </a>
-                  </div>
-                </div>
-              ) : null}
+              <div className="lex-row">
+                <button
+                  type="button"
+                  aria-expanded={open}
+                  onClick={() => setOpenId(open ? null : word.id)}
+                  className="lex-term"
+                >
+                  {word.term}
+                </button>
+                <LibraryLink docid={word.docid} />
+              </div>
+              {open && word.hint ? <p className="px-4 pb-3 text-sm leading-relaxed text-muted">{word.hint}</p> : null}
             </li>
           );
         })}

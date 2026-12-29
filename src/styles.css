@@ -682,6 +682,66 @@
     text-decoration: none;
   }
 
+  .word-sheet {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 1rem 1rem 0.875rem;
+  }
+
+  .word-sheet-term {
+    font-family: var(--font-display);
+    font-size: 1.5rem;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1.1;
+  }
+
+  .lex-row {
+    display: flex;
+    min-height: 3.75rem;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.5rem 0.75rem 0.5rem 1rem;
+  }
+
+  .lex-term {
+    min-width: 0;
+    flex: 1;
+    background: transparent;
+    padding: 0.35rem 0;
+    text-align: left;
+    font-family: var(--font-display);
+    font-size: 1.125rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+  }
+
+  .lib-btn {
+    display: inline-flex;
+    min-height: 2.75rem;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    border-radius: 999px;
+    background: var(--color-accent);
+    padding: 0 0.95rem;
+    color: var(--color-on-accent);
+    font-size: 0.9375rem;
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .word-sheet .lib-btn {
+    width: 100%;
+  }
+
+  .lib-btn:active {
+    transform: scale(0.98);
+  }
+
   .delta-good {
     color: var(--color-good);
   }

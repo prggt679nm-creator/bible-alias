@@ -8,7 +8,6 @@ import {
   SkipForward,
   Volume2,
   VolumeX,
-  X,
 } from "lucide-react";
 import { WORDS, isPlayable, libraryUrl, type WordCard } from "@/data/words";
 
@@ -425,16 +424,8 @@ export function AliasGame() {
             <button type="button" onClick={() => mark("guess")} className="action action-guess">
               <Check size={22} /> Угадали
             </button>
-            <button type="button" onClick={() => mark("taboo")} className="action action-taboo">
-              <X size={22} /> Сказали
-            </button>
-          </div>
-          <div className="play-side">
-            <button type="button" onClick={() => mark("skip")} className="btn-quiet">
-              Пропуск
-            </button>
-            <button type="button" onClick={() => endRef.current()} className="btn-quiet">
-              Закончить ход
+            <button type="button" onClick={() => mark("skip")} className="action action-skip">
+              <SkipForward size={22} /> Пропустить
             </button>
           </div>
         </section>

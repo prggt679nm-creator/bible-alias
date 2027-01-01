@@ -417,13 +417,9 @@
     background: var(--color-good);
   }
 
-  .action-taboo {
-    background: var(--color-bad);
-  }
-
-  .play-side {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
+  .action-skip {
+    background: var(--color-fill);
+    color: var(--color-ink);
   }
 
   .word-card {

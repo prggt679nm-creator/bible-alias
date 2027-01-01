@@ -597,6 +597,11 @@
     color: var(--color-on-accent);
   }
 
+  .pick-check.check-on {
+    background: var(--color-good);
+    color: white;
+  }
+
   .pick-note {
     color: var(--color-muted);
     font-size: 0.875rem;
@@ -687,10 +692,20 @@
 
   .word-sheet-term {
     font-family: var(--font-display);
-    font-size: 1.5rem;
+    font-size: 1.35rem;
     font-weight: 700;
     letter-spacing: -0.03em;
-    line-height: 1.1;
+    line-height: 1.15;
+    text-align: left;
+  }
+
+  .check-row {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: 0.85rem;
+    background: transparent;
+    text-align: left;
   }
 
   .lex-row {

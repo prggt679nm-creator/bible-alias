@@ -17,7 +17,7 @@ type Phase = "setup" | "lexicon" | "ready" | "play" | "common" | "review" | "win
 type Mark = "guess" | "skip" | "taboo";
 type PlayMode = "teams" | "circle";
 type Team = { id: string; name: string; score: number };
-type Played = { card: WordCard; mark: Mark };
+type Played = { card: WordCard; mark: Mark; ownerId: string };
 
 const TIMES = [30, 45, 60, 90] as const;
 const GOALS = [15, 25, 40] as const;
@@ -259,8 +259,8 @@ export function AliasGame() {
   };
 
   function mark(kind: Mark) {
-    if (!card || phase !== "play") return;
-    const played = [...roundRef.current, { card, mark: kind }];
+    if (!card || phase !== "play" || !team) return;
+    const played = [...roundRef.current, { card, mark: kind, ownerId: team.id }];
     roundRef.current = played;
     setRound(played);
     if (kind === "skip") bagRef.current = [...bagRef.current, card];
@@ -269,6 +269,31 @@ export function AliasGame() {
       return;
     }
     draw(bagRef.current);
+  }
+
+  function togglePlayed(index: number) {
+    const item = roundRef.current[index];
+    if (!item || (phase !== "review" && phase !== "win")) return;
+    const guessed = item.mark !== "guess";
+    const nextMark: Mark = guessed ? "guess" : "skip";
+    const nextRound = roundRef.current.map((entry, i) =>
+      i === index ? { ...entry, mark: nextMark } : entry,
+    );
+    roundRef.current = nextRound;
+    setRound(nextRound);
+    const nextRoster = roster.map((side) =>
+      side.id === item.ownerId ? { ...side, score: side.score + (guessed ? 1 : -1) } : side,
+    );
+    setRoster(nextRoster);
+    if (guessed) {
+      const at = bagRef.current.findIndex((word) => word.id === item.card.id);
+      if (at >= 0) bagRef.current = bagRef.current.filter((_, i) => i !== at);
+    } else {
+      bagRef.current = [...bagRef.current, item.card];
+    }
+    const leader = [...nextRoster].sort((a, b) => b.score - a.score)[0];
+    if (leader && leader.score >= goal) setPhase("win");
+    else if (phase === "win") setPhase("review");
   }
 
   useEffect(() => {
@@ -297,7 +322,7 @@ export function AliasGame() {
 
   function awardLastWord(winnerId: string) {
     if (closedRef.current || !cardRef.current) return;
-    const played = [...roundRef.current, { card: cardRef.current, mark: "guess" as Mark }];
+    const played = [...roundRef.current, { card: cardRef.current, mark: "guess" as Mark, ownerId: winnerId }];
     roundRef.current = played;
     const explainingIdx = turn % roster.length;
     const deltaExplaining = played.slice(0, -1).reduce((sum, item) => {
@@ -488,6 +513,7 @@ export function AliasGame() {
             setTurn((n) => n + 1);
             setPhase("ready");
           }}
+          onToggle={togglePlayed}
           nextLabel={mode === "circle" ? "Следующий" : "Следующая команда"}
         />
       ) : null}
@@ -508,7 +534,7 @@ export function AliasGame() {
                 </div>
               ))}
           </div>
-          {round.length > 0 ? <RoundList round={round} /> : null}
+          {round.length > 0 ? <RoundList round={round} onToggle={togglePlayed} /> : null}
           <button type="button" onClick={() => setPhase("setup")} className="btn-primary mt-4">
             Новая партия
           </button>
@@ -759,12 +785,14 @@ function Review({
   delta,
   round,
   onNext,
+  onToggle,
   nextLabel,
 }: {
   team: Team;
   delta: number;
   round: Played[];
   onNext: () => void;
+  onToggle: (index: number) => void;
   nextLabel: string;
 }) {
   return (
@@ -776,7 +804,8 @@ function Review({
           {team.name} · теперь {team.score}
         </p>
       </div>
-      <RoundList round={round} />
+      <p className="mt-4 px-1 text-sm text-muted">Галочка — угадано. Можно поправить.</p>
+      <RoundList round={round} onToggle={onToggle} />
       <button type="button" onClick={onNext} className="btn-primary mt-4">
         {nextLabel}
       </button>
@@ -784,23 +813,32 @@ function Review({
   );
 }
 
-function RoundList({ round }: { round: Played[] }) {
+function RoundList({ round, onToggle }: { round: Played[]; onToggle: (index: number) => void }) {
   if (round.length === 0) {
     return <p className="mt-4 text-center text-sm text-muted">За этот ход слов не было.</p>;
   }
   return (
     <ul className="group mt-4">
-      {round.map((item) => (
-        <li key={`${item.card.docid}-${item.mark}`} className="word-sheet">
-          <div className="flex items-baseline justify-between gap-3">
-            <p className="word-sheet-term">{item.card.term}</p>
-            <p className={`text-sm font-semibold tabular-nums ${item.mark === "guess" ? "delta-good" : item.mark === "taboo" ? "delta-bad" : "text-muted"}`}>
-              {item.mark === "guess" ? "+1" : item.mark === "taboo" ? "−1" : "пропуск"}
-            </p>
-          </div>
-          <LibraryLink docid={item.card.docid} />
-        </li>
-      ))}
+      {round.map((item, index) => {
+        const guessed = item.mark === "guess";
+        return (
+          <li key={`${item.card.id}-${index}`} className="word-sheet">
+            <button
+              type="button"
+              role="checkbox"
+              aria-checked={guessed}
+              onClick={() => onToggle(index)}
+              className="check-row"
+            >
+              <span className={guessed ? "pick-check check-on" : "pick-check"}>
+                <Check size={16} strokeWidth={2.5} />
+              </span>
+              <span className="word-sheet-term">{item.card.term}</span>
+            </button>
+            <LibraryLink docid={item.card.docid} />
+          </li>
+        );
+      })}
     </ul>
   );
 }
